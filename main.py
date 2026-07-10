@@ -19,16 +19,22 @@ async def github_webhook(request: Request):
     payload = await request.json()
 
     if event_type == "pull_request":
-        action = payload.get("action")
-        pr_title = payload["pull_request"]["title"]
-        diff_url = payload["pull_request"]["diff_url"]
+        try:
+            action = payload.get("action")
+            pr_title = payload.get("pull_request", {}).get("title", "Unknown")
+            diff_url = payload.get("pull_request", {}).get("diff_url")
 
-        print(f"PR Event: {action} — Title: {pr_title}")
+            print(f"PR Event: {action} - Title: {pr_title}")
 
-        if action in ["opened", "synchronize"]:
-            headers = {"Authorization": f"token {GITHUB_TOKEN}"}
-            diff_response = requests.get(diff_url, headers=headers)
-            diff_text = diff_response.text
+            if action in ["opened", "synchronize"]:
+                headers = {"Authorization": f"token {GITHUB_TOKEN}"}
+                diff_response = requests.get(diff_url, headers=headers)
+                diff_text = diff_response.text
+        except Exception as outer_error:
+            print("---- OUTER ERROR ----")
+            print(f"Error: {outer_error}")
+            print("---- END ----")
+            return {"status": "error", "detail": str(outer_error)}
 
             prompt = f"""You are a senior code reviewer. Review this code diff and give constructive, specific feedback in 3-5 bullet points. Focus on bugs, code quality, and best practices.
 
@@ -41,6 +47,11 @@ Diff:
                     model="llama-3.3-70b-versatile",
                 )
                 review_text = chat_completion.choices[0].message.content
+
+                comments_url = payload["pull_request"]["comments_url"]
+                comment_body = {"body": f"🤖 **AI Code Review**\n\n{review_text}"}
+                requests.post(comments_url, headers=headers, json=comment_body)
+
                 print("---- AI REVIEW ----")
                 print(review_text)
                 print("---- END REVIEW ----")
